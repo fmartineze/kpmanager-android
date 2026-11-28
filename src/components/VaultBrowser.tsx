@@ -1,6 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { api, CLIPBOARD_SECS, entryName, EntryDetail, EntryRow, errMsg, GroupNode, QrView, Totp, Vault, VaultTree } from "../api";
 import { getLang, useT } from "../i18n";
+import { useBack } from "../back";
 import { Markdown } from "./Markdown";
 import { VaultIcon } from "./VaultIcon";
 import { Alert, Check } from "./ui";
@@ -92,23 +93,13 @@ export function VaultBrowser({ vault, tree, offline, onBack, notify }: Props) {
     } else setEntry(it.e);
   };
 
-  // El botón «atrás» de Android cierra el nivel actual en vez de salir de la app: se añade una entrada al
-  // historial al abrir el vault y se repone cada vez que se usa.
-  const backRef = useRef<() => void>(() => {});
-  backRef.current = () => {
+  // «Atrás» de Android y gesto de deslizar: cierran el nivel actual (aviso del enlace → ficha → carpeta → vault)
+  // en vez de salir de la app. Los diálogos abiertos encima se cierran antes (se registran después).
+  useBack(() => {
     if (link) setLink(null);
     else if (entry) setEntry(null);
     else up();
-  };
-  useEffect(() => {
-    history.pushState(null, "");
-    const onPop = () => {
-      history.pushState(null, "");
-      backRef.current();
-    };
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
+  });
 
   const confirmLink = link && <LinkConfirm url={link} onCancel={() => setLink(null)} onOpen={() => {
     const url = link;

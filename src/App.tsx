@@ -10,7 +10,7 @@ import { FolderPicker } from "./components/FolderPicker";
 import { Modal } from "./components/Modal";
 import { Alert, Check, Note, Segmented } from "./components/ui";
 import {
-  Avatar, Bar, Boot, BootLine, Level, LogLine, LogPanel, mix, now, pad2, reducedMotion, ScrambleTitle, StatusLine, ToastItem, Toasts, useBoot,
+  Avatar, Bar, Boot, BootLine, Level, LogLine, LogPanel, mix, now, pad2, reducedMotion, ScrambleTitle, StatusLine, SwipeBack, ToastItem, Toasts, useBoot,
   useCountdown,
 } from "./components/Console";
 import { IconDownload, IconEdit, IconFingerprint, IconKey, IconTrash, IconLock, IconRefresh, IconSettings, IconStar, IconX } from "./components/Icons";
@@ -962,6 +962,7 @@ export default function App() {
         </StatusLine>
       )}
       <Toasts items={toasts} onClose={closeToast} />
+      <SwipeBack />
     </div>
   );
 }

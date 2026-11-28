@@ -5,6 +5,7 @@ import { rich, useT } from "../i18n";
 import { IconBack, IconDatabase, IconDownload, IconFolder, IconKey, IconUser } from "./Icons";
 import { Alert, Note } from "./ui";
 import { Boot, BootLine, ScrambleTitle, useBoot } from "./Console";
+import { useBack } from "../back";
 
 type Step = "welcome" | "restore" | "microsoft" | "folder" | "data" | "master" | "done";
 const FRESH: Step[] = ["microsoft", "folder", "data", "master"];
@@ -196,6 +197,8 @@ export function Wizard({ onDone }: { onDone: (vaults: Vault[]) => void }) {
       go("welcome");
     } else go(path[idx - 1]);
   };
+  // «Atrás» del sistema o gesto de deslizar: paso anterior (como la flecha de arriba).
+  useBack(back, step !== "welcome" && step !== "done" && !busy);
   const subfolders = items?.filter((i) => i.folder) ?? null;
 
   return (

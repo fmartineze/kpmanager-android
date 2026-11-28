@@ -1,6 +1,7 @@
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "../i18n";
-import { IconX } from "./Icons";
+import { IconBack, IconX } from "./Icons";
+import { installSwipeBack, Swipe } from "../back";
 
 /** Piezas del lenguaje visual «Consola» (el mismo que la app de Windows), adaptadas al móvil. */
 
@@ -233,4 +234,16 @@ export function useCountdown(totalMs: number, active: boolean): string {
   }, [totalMs, active]);
   const s = Math.ceil(left / 1000);
   return `${pad2(Math.floor(s / 60))}:${pad2(s % 60)}`;
+}
+
+/** Indicador del gesto «atrás» (deslizar de izquierda a derecha): asoma por la izquierda a la altura del dedo. */
+export function SwipeBack() {
+  const [s, setS] = useState<Swipe | null>(null);
+  useEffect(() => installSwipeBack(setS), []);
+  if (!s) return null;
+  return (
+    <div className={`swipe-back ${s.progress >= 1 ? "on" : ""}`} style={{ top: s.y, "--p": s.progress } as React.CSSProperties} aria-hidden="true">
+      <IconBack />
+    </div>
+  );
 }

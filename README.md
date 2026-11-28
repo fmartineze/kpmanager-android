@@ -31,6 +31,8 @@ Consulta en el móvil, **en solo lectura**, la lista de clientes que gestionas c
   personalizado o la ficha (título, usuario, contraseña y dirección). Quien lo escanea con la cámara recibe el
   texto y puede copiarlo al portapapeles. Lo genera Rust y se cierra solo al minuto.
 - Las entradas sin título se muestran con su usuario.
+- **Volver atrás deslizando** de izquierda a derecha (además del botón o gesto atrás de Android): cierra el
+  diálogo de encima o vuelve al nivel anterior (ficha → carpeta → vault → lista de clientes).
 - **Compartir una entrada** con cualquier app (WhatsApp, Telegram, correo…): título, usuario, contraseña y
   dirección, y si quieres campos personalizados y notas. Nunca el código TOTP ni su semilla. El texto lo
   construye Rust y va directo al menú Compartir de Android, sin pasar por la interfaz.

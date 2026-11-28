@@ -151,3 +151,12 @@
 .qr { display: block; width: min(100%, 300px); aspect-ratio: 1; border-radius: var(--kp-r); background: #fff;
   box-shadow: 0 0 0 1px var(--kp-line-2), 0 0 0 4px var(--kp-accent-soft); }
 .qr-left { font-size: var(--kp-fs-2xs); letter-spacing: .08em; color: var(--kp-ink-3); font-variant-numeric: tabular-nums; }
+
+/* Gesto «atrás»: círculo que asoma por la izquierda siguiendo al dedo; en violeta cuando ya vale soltar */
+.win.mobile > .swipe-back { position: fixed; z-index: 70; }
+.swipe-back { left: 0; width: 40px; height: 40px; margin-top: -20px; border-radius: 50%; display: grid; place-items: center; pointer-events: none;
+  border: 1px solid var(--kp-line-2); background: var(--kp-panel-2); color: var(--kp-ink-2);
+  transform: translateX(calc(-44px + var(--p) * 60px)); opacity: calc(.3 + var(--p) * .7);
+  transition: background var(--kp-d-fast), color var(--kp-d-fast), border-color var(--kp-d-fast); }
+.swipe-back.on { background: var(--kp-accent); border-color: var(--kp-accent); color: var(--kp-accent-ink); box-shadow: 0 0 0 4px var(--kp-accent-soft); }
+.swipe-back svg { width: 18px; height: 18px; }

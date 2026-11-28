@@ -1,5 +1,6 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
+import { useBack } from "../back";
 
 interface Props {
   title: string;
@@ -31,6 +32,9 @@ export function Modal({ title, subtitle, command, onClose, children, footer, tab
     setLeaving(true);
     window.setTimeout(onClose, 140);
   }, [onClose]);
+
+  // «Atrás» del sistema o gesto de deslizar: cierra este diálogo (el de encima, si hay varios).
+  useBack(close);
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
