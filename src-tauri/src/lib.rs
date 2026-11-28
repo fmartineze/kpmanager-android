@@ -843,6 +843,41 @@ async fn share_entry(
     blocking(move || docs::share(&app, &text, &title)).await
 }
 
+/// Un código QR como rejilla de módulos: `cells` tiene `size × size` caracteres, `1` = oscuro, por filas.
+#[derive(Serialize)]
+struct QrView {
+    size: usize,
+    cells: String,
+}
+
+/// QR con un campo de la entrada (`password`, `username`, `url`, `totp`, `custom:<nombre>`) o con la ficha
+/// (`all`: título, usuario, contraseña y dirección). Quien lo escanea recibe el texto tal cual y puede copiarlo.
+#[tauri::command]
+fn entry_qr(state: State<'_, AppState>, vault_id: String, entry: String, field: String, lang: String) -> Result<QrView> {
+    use qrcodegen::{QrCode, QrCodeEcc};
+    let text = state.vault.with(&vault_id, |db| {
+        if field == "all" {
+            let opts = vaultdb::ReportOptions { include_custom: false, include_notes: false };
+            vaultdb::report(db, std::slice::from_ref(&entry), opts, &lang)
+        } else {
+            vaultdb::secret(db, &entry, &field)
+        }
+    })?;
+    let text = text.trim_end();
+    if text.is_empty() {
+        return Err(AppError::NotFound);
+    }
+    let qr = QrCode::encode_text(text, QrCodeEcc::Medium).map_err(|_| AppError::msg("qrTooLong"))?;
+    let size = qr.size() as usize;
+    let mut cells = String::with_capacity(size * size);
+    for y in 0..qr.size() {
+        for x in 0..qr.size() {
+            cells.push(if qr.get_module(x, y) { '1' } else { '0' });
+        }
+    }
+    Ok(QrView { size, cells })
+}
+
 /// Guarda un adjunto donde elija el usuario. Devuelve el nombre, o nada si canceló.
 #[tauri::command]
 async fn save_attachment(app: AppHandle, state: State<'_, AppState>, vault_id: String, entry: String, name: String) -> Result<Option<String>> {
@@ -1055,6 +1090,7 @@ pub fn run() {
             copy_secret,
             save_attachment,
             share_entry,
+            entry_qr,
             cache_info,
             cache_clear,
             set_cache_days,

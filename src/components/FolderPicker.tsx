@@ -35,6 +35,7 @@ export function FolderPicker({ onClose, onPick }: { onClose: () => void; onPick:
   return (
     <Modal
       title={t("set.folder")}
+      command="onedrive cd"
       icon={<IconFolder className="s16" />}
       onClose={onClose}
       fixedHeight

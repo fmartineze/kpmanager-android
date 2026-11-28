@@ -1,7 +1,6 @@
 import { ReactNode } from "react";
-import { IconAlert, IconCheck, IconInfo } from "./Icons";
 
-/** Casilla del sistema de diseño. */
+/** Casilla del sistema de diseño: `[x]` / `[ ]` en texto, con el `<input>` real oculto para el teclado y los lectores. */
 export function Check({
   checked,
   onChange,
@@ -23,16 +22,18 @@ export function Check({
 }
 
 export const Box = ({ on, disabled, danger }: { on: boolean; disabled?: boolean; danger?: boolean }) => (
-  <span className={`box ${on ? "on" : ""} ${disabled ? "is-disabled" : ""} ${danger ? "danger" : ""}`}>
-    <IconCheck />
+  <span className={`box ${on ? "on" : ""} ${disabled ? "is-disabled" : ""} ${danger ? "danger" : ""}`} aria-hidden="true">
+    {on ? "[x]" : "[ ]"}
   </span>
 );
 
-export function Alert({ kind, children }: { kind: "ok" | "err" | "info"; children: ReactNode }) {
-  const Icon = kind === "ok" ? IconCheck : kind === "err" ? IconAlert : IconInfo;
+const TAG = { ok: "[ OK ]", err: "[FAIL]", info: "[ .. ]", warn: "[WARN]" } as const;
+
+/** Mensaje con prefijo de estado: `[ OK ]` éxito · `[FAIL]` error · `[ .. ]` información · `[WARN]` advertencia. */
+export function Alert({ kind, children }: { kind: "ok" | "err" | "info" | "warn"; children: ReactNode }) {
   return (
-    <div className={`alert alert-${kind}`} role={kind === "err" ? "alert" : "status"}>
-      <Icon className="s16" />
+    <div className={`box-msg ${kind}`} role={kind === "err" ? "alert" : "status"}>
+      <span className="tg">{TAG[kind]}</span>
       <div>{children}</div>
     </div>
   );
@@ -52,9 +53,10 @@ export function KeyHints({ items }: { items: [string, string][] }) {
   );
 }
 
+/** Nota aclaratoria, como un comentario de consola. */
 export const Note = ({ children }: { children: ReactNode }) => (
   <div className="note">
-    <IconInfo className="s16" />
+    <span className="tg" aria-hidden="true">#</span>
     <div>{children}</div>
   </div>
 );

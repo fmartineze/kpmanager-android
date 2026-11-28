@@ -1,13 +1,12 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { api, CLIPBOARD_SECS, EntryDetail, EntryRow, errMsg, GroupNode, Totp, Vault, VaultTree } from "../api";
+import { api, CLIPBOARD_SECS, entryName, EntryDetail, EntryRow, errMsg, GroupNode, QrView, Totp, Vault, VaultTree } from "../api";
 import { getLang, useT } from "../i18n";
 import { Markdown } from "./Markdown";
 import { VaultIcon } from "./VaultIcon";
-import { Alert, Check, Note } from "./ui";
+import { Alert, Check } from "./ui";
 import { Modal } from "./Modal";
 import {
-  IconAlert, IconBack, IconClock, IconCopy, IconDownload, IconExternal, IconEye, IconEyeOff, IconFolder, IconHome, IconPaperclip,
-  IconSearch, IconShare, IconX,
+  IconBack, IconClock, IconCopy, IconDownload, IconExternal, IconEye, IconEyeOff, IconHome, IconPaperclip, IconQr, IconShare, IconX,
 } from "./Icons";
 
 type Notify = (msg: string, kind?: "ok" | "error") => void;
@@ -65,7 +64,7 @@ export function VaultBrowser({ vault, tree, offline, onBack, notify }: Props) {
       const groups = tree.groups.filter((g) => g.id !== tree.root && norm(g.name).includes(q));
       const entries = tree.entries.filter((e) => [e.title, e.username, e.url, ...e.tags].some((x) => norm(x).includes(q)));
       return {
-        items: [...sortByName(groups, (g) => g.name).map((g) => ({ kind: "group", g }) as Item), ...sortByName(entries, (e) => e.title).map((e) => ({ kind: "entry", e }) as Item)],
+        items: [...sortByName(groups, (g) => g.name).map((g) => ({ kind: "group", g }) as Item), ...sortByName(entries, entryName).map((e) => ({ kind: "entry", e }) as Item)],
         hiddenEmpty: 0,
       };
     }
@@ -73,7 +72,7 @@ export function VaultBrowser({ vault, tree, offline, onBack, notify }: Props) {
     const visible = showEmpty ? sub : sub.filter((g) => filled.has(g.id));
     const entries = tree.entries.filter((e) => e.group === here);
     return {
-      items: [...sortByName(visible, (g) => g.name).map((g) => ({ kind: "group", g }) as Item), ...sortByName(entries, (e) => e.title).map((e) => ({ kind: "entry", e }) as Item)],
+      items: [...sortByName(visible, (g) => g.name).map((g) => ({ kind: "group", g }) as Item), ...sortByName(entries, entryName).map((e) => ({ kind: "entry", e }) as Item)],
       hiddenEmpty: sub.length - visible.length,
     };
   }, [deferred, tree, here, filled, showEmpty]);
@@ -156,26 +155,41 @@ export function VaultBrowser({ vault, tree, offline, onBack, notify }: Props) {
           </div>
           <button className="btn btn-icon" onClick={onBack} aria-label={t("vault.home")}><IconHome /></button>
         </div>
-        <div className="search">
-          <IconSearch />
-          <input className="input-el" type="search" enterKeyHint="search" placeholder={t("vault.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
-          {query && <button className="clear" onClick={() => setQuery("")} aria-label={t("search.clear")}><IconX className="s14" /></button>}
-        </div>
-        {offline && <Note>{t("vault.offline")}</Note>}
+        {offline && <Alert kind="warn">{t("vault.offline")}</Alert>}
       </div>
+      <label className="pn srch">
+        <span className="lg">{t("c.searchVault")}</span>
+        <span className="ps glow" aria-hidden="true">kp&gt;</span>
+        <span className="ps2" aria-hidden="true">grep</span>
+        <input type="search" enterKeyHint="search" placeholder={t("vault.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
+        {query && <button className="tb" onClick={() => setQuery("")} aria-label={t("search.clear")}><IconX /></button>}
+      </label>
 
+      <div className="pn lst vb-list">
+      <span className="lg">{t("c.entries")}</span>
+      <span className="lg r"><b>{String(items.length).padStart(2, "0")}</b></span>
       {items.length === 0 && !hiddenEmpty ? (
-        <div className="empty">
-          <div className="empty-art neutral">{query ? <IconSearch /> : <IconFolder />}</div>
-          <h2>{query ? t("list.noResults") : t("vault.emptyGroup")}</h2>
-          {query && <p>{t("list.noResultsText", { q: query.trim() })}</p>}
-        </div>
+        query ? (
+          <div className="list">
+            <div className="nores">
+              <span className="e">{t("c.noMatch")}</span>
+              <span>{t("c.noMatchQ", { q: query.trim() })}</span>
+              <button onClick={() => setQuery("")}>{t("c.clear")}</button>
+            </div>
+          </div>
+        ) : (
+          <div className="empty">
+            <h2>{t("vault.emptyGroup")}</h2>
+          </div>
+        )
       ) : (
         <div className="list">
           {items.map((it) => {
             const isGroup = it.kind === "group";
-            const title = (isGroup ? it.g.name : it.e.title) || t("vault.untitled");
-            const sub = isGroup ? (query && it.g.parent ? groupPath(it.g.parent) : "") : query ? [groupPath(it.e.group), it.e.username].filter(Boolean).join(" · ") : it.e.username;
+            const title = (isGroup ? it.g.name : entryName(it.e)) || t("vault.untitled");
+            // Sin título se muestra el usuario como nombre: no se repite debajo.
+            const user = !isGroup && it.e.title.trim() ? it.e.username : "";
+            const sub = isGroup ? (query && it.g.parent ? groupPath(it.g.parent) : "") : query ? [groupPath(it.e.group), user].filter(Boolean).join(" · ") : user;
             return (
               <div key={isGroup ? it.g.id : it.e.id} className="row tall">
                 <button className="row-main" onClick={() => pick(it)}>
@@ -198,6 +212,7 @@ export function VaultBrowser({ vault, tree, offline, onBack, notify }: Props) {
           )}
         </div>
       )}
+      </div>
       {confirmLink}
     </>
   );
@@ -208,8 +223,8 @@ function LinkConfirm({ url, onOpen, onCancel }: { url: string; onOpen: () => voi
   const t = useT();
   return (
     <div className="link-confirm" role="alertdialog" aria-label={t("vault.linkAsk")}>
-      <div className="alert alert-info">
-        <IconExternal className="s16" />
+      <div className="box-msg info">
+        <span className="tg">[ .. ]</span>
         <div>
           <div>{t("vault.linkAsk")}</div>
           <div className="link-url">{url}</div>
@@ -252,6 +267,7 @@ function EntryView({ vault, row, groupName, custom, onBack, onHome, onLink, noti
   const [left, setLeft] = useState(0);
   const [mode, setMode] = useState<"md" | "text">(readMode);
   const [sharing, setSharing] = useState(false);
+  const [qr, setQr] = useState(false);
   const timers = useRef<Record<string, number>>({});
 
   useEffect(() => {
@@ -360,18 +376,19 @@ function EntryView({ vault, row, groupName, custom, onBack, onHome, onLink, noti
         <div className="vb-top">
           <button className="btn btn-icon" onClick={onBack} aria-label={t("vault.back")}><IconBack /></button>
           <div className="vb-title">
-            <span className="vb-name">{row.title || t("vault.untitled")}</span>
+            <span className="vb-name">{entryName(row) || t("vault.untitled")}</span>
             <span className="crumbs"><span className="crumb on">{[vault.client, groupName].filter(Boolean).join(" › ")}</span></span>
           </div>
           {row.icon && <span className="vicon big"><VaultIcon icon={row.icon} kind="entry" custom={custom} /></span>}
+          <button className="btn btn-icon" onClick={() => setQr(true)} disabled={!d} aria-label={t("qr.tip")}><IconQr /></button>
           <button className="btn btn-icon" onClick={() => setSharing(true)} disabled={!d} aria-label={t("share.title")}><IconShare /></button>
           <button className="btn btn-icon" onClick={onHome} aria-label={t("vault.home")}><IconHome /></button>
         </div>
       </div>
 
       <div className="detail">
-        {error && <div className="alert alert-err"><IconAlert className="s16" /><div>{error}</div></div>}
-        {!d && !error && <div className="detail-loading"><span className="spin lg" /></div>}
+        {error && <Alert kind="err">{error}</Alert>}
+        {!d && !error && <div className="detail-loading"><span className="spin big" /></div>}
         {d && (
           <>
             {d.username && text(t("vault.username"), d.username, "username")}
@@ -436,6 +453,7 @@ function EntryView({ vault, row, groupName, custom, onBack, onHome, onLink, noti
       {sharing && d && (
         <ShareDialog vault={vault} entry={d} onClose={() => setSharing(false)} notify={notify} />
       )}
+      {qr && d && <QrDialog vault={vault} entry={d} hasTotp={!!totp} onClose={() => setQr(false)} />}
     </>
   );
 }
@@ -465,11 +483,11 @@ function ShareDialog({ vault, entry, onClose, notify }: { vault: Vault; entry: E
   return (
     <Modal
       title={t("share.title")}
-      subtitle={entry.title || t("vault.untitled")}
-      icon={<IconShare className="s16" />}
+      command="entry share"
+      subtitle={entryName(entry) || t("vault.untitled")}
       onClose={onClose}
       footer={
-        <button className="btn btn-primary btn-block" onClick={share} disabled={busy}>
+        <button className="btn pri btn-block" onClick={share} disabled={busy}>
           {busy ? <span className="spin" /> : <IconShare className="s16" />} {t("share.go")}
         </button>
       }
@@ -482,6 +500,101 @@ function ShareDialog({ vault, entry, onClose, notify }: { vault: Vault; entry: E
         {entry.notes && <Check checked={notes} onChange={setNotes}>{t("share.notes")}</Check>}
         {notes && <div className="help">{t("share.notesHelp")}</div>}
       </div>
+    </Modal>
+  );
+}
+
+/** Tiempo que el QR se queda en pantalla: lleva el dato en claro. */
+const QR_SECS = 60;
+
+/**
+ * Muestra un dato de la entrada (o la ficha) como código QR. Quien lo escanea con la cámara o un lector de QR
+ * recibe el texto y lo puede copiar al portapapeles. El QR lo genera Rust; aquí solo se pinta la rejilla.
+ */
+function QrDialog({ vault, entry, hasTotp, onClose }: { vault: Vault; entry: EntryDetail; hasTotp: boolean; onClose: () => void }) {
+  const t = useT();
+  const options = useMemo(() => {
+    const o: { value: string; label: string }[] = [];
+    if (entry.hasPassword) o.push({ value: "password", label: t("vault.password") });
+    if (entry.username) o.push({ value: "username", label: t("vault.username") });
+    if (entry.url) o.push({ value: "url", label: t("vault.url") });
+    if (hasTotp) o.push({ value: "totp", label: t("vault.totp") });
+    entry.fields.forEach((f) => (f.protected || f.value) && o.push({ value: `custom:${f.name}`, label: f.name }));
+    o.push({ value: "all", label: t("qr.all") });
+    return o;
+  }, [entry, hasTotp, t]);
+  const [field, setField] = useState(options[0].value);
+  const [qr, setQr] = useState<QrView | null>(null);
+  const [error, setError] = useState("");
+  const [left, setLeft] = useState(QR_SECS);
+
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      api.entryQr(vault.id, entry.id, field, getLang()).then((x) => {
+        if (!alive) return;
+        setQr(x);
+        setError("");
+      }).catch((e) => {
+        if (!alive) return;
+        setQr(null);
+        setError(errMsg(e));
+      });
+    load();
+    // El código de un solo uso cambia: se rehace el QR cada pocos segundos.
+    const id = field === "totp" ? window.setInterval(load, 5000) : 0;
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, [vault.id, entry.id, field]);
+
+  // Se cierra solo pasado un minuto; cambiar de dato reinicia la cuenta.
+  useEffect(() => {
+    setLeft(QR_SECS);
+    const id = window.setInterval(() => setLeft((l) => l - 1), 1000);
+    return () => window.clearInterval(id);
+  }, [field]);
+  useEffect(() => {
+    if (left <= 0) onClose();
+  }, [left, onClose]);
+
+  const path = useMemo(() => {
+    if (!qr) return "";
+    let d = "";
+    for (let y = 0; y < qr.size; y++)
+      for (let x = 0; x < qr.size; x++) if (qr.cells.charCodeAt(y * qr.size + x) === 49) d += `M${x + 4} ${y + 4}h1v1h-1z`;
+    return d;
+  }, [qr]);
+
+  return (
+    <Modal title={t("qr.title")} command="entry qr" subtitle={entryName(entry) || t("vault.untitled")} onClose={onClose}>
+      <div className="section">
+        <span className="section-title">{t("qr.what")}</span>
+        <div className="qr-opts" role="radiogroup" aria-label={t("qr.what")}>
+          {options.map((o) => (
+            <button key={o.value} type="button" role="radio" aria-checked={field === o.value} className={`tagchip ${field === o.value ? "on" : ""}`} onClick={() => setField(o.value)}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+        {field === "all" && <div className="help">{t("qr.allHelp")}</div>}
+      </div>
+      <div className="qr-box">
+        {error ? (
+          <Alert kind="err">{error}</Alert>
+        ) : qr ? (
+          <svg className="qr" viewBox={`0 0 ${qr.size + 8} ${qr.size + 8}`} role="img" aria-label={t("qr.title")} shapeRendering="crispEdges">
+            <rect width="100%" height="100%" fill="#fff" />
+            <path d={path} fill="#000" />
+          </svg>
+        ) : (
+          <span className="spin big" />
+        )}
+        <span className="qr-left">{t("qr.hideIn", { s: Math.max(0, left) })}</span>
+      </div>
+      <div className="note"><span className="tg" aria-hidden="true">#</span><div>{t("qr.help")}</div></div>
+      <Alert kind="warn">{t("qr.warn")}</Alert>
     </Modal>
   );
 }

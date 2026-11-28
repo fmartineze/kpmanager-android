@@ -27,6 +27,10 @@ Consulta en el móvil, **en solo lectura**, la lista de clientes que gestionas c
     abrirlo sin conexión (solo se vuelve a descargar si cambió). Las copias se borran solas si no se abren
     en 30 días (7, 30, 90 o nunca, en Ajustes) o si el cliente desaparece del fichero de datos, y se pueden
     eliminar en Ajustes → Copias sin conexión.
+- **Código QR de una entrada:** la contraseña, el usuario, la dirección, el código TOTP, un campo
+  personalizado o la ficha (título, usuario, contraseña y dirección). Quien lo escanea con la cámara recibe el
+  texto y puede copiarlo al portapapeles. Lo genera Rust y se cierra solo al minuto.
+- Las entradas sin título se muestran con su usuario.
 - **Compartir una entrada** con cualquier app (WhatsApp, Telegram, correo…): título, usuario, contraseña y
   dirección, y si quieres campos personalizados y notas. Nunca el código TOTP ni su semilla. El texto lo
   construye Rust y va directo al menú Compartir de Android, sin pasar por la interfaz.

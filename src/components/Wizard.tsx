@@ -1,9 +1,10 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Account, api, errCode, errMsg, Item, LoginEvent, RestoreInfo, Vault } from "../api";
 import { rich, useT } from "../i18n";
-import { IconBack, IconCheck, IconDatabase, IconDownload, IconFolder, IconKey, IconShield, IconUser } from "./Icons";
+import { IconBack, IconDatabase, IconDownload, IconFolder, IconKey, IconUser } from "./Icons";
 import { Alert, Note } from "./ui";
+import { Boot, BootLine, ScrambleTitle, useBoot } from "./Console";
 
 type Step = "welcome" | "restore" | "microsoft" | "folder" | "data" | "master" | "done";
 const FRESH: Step[] = ["microsoft", "folder", "data", "master"];
@@ -210,18 +211,7 @@ export function Wizard({ onDone }: { onDone: (vaults: Vault[]) => void }) {
         </div>
       )}
 
-      {step === "welcome" && (
-        <div className="auth">
-          <div className="shield-wrap"><div className="shield"><IconShield /></div></div>
-          <h1>{t("wiz.welcomeTitle")}</h1>
-          <p className="lede">{rich(t("wiz.welcomeLede"))}</p>
-          <div className="form">
-            <div className="label">{t("wiz.haveBackup")}</div>
-            <button className="btn btn-secondary btn-block" onClick={() => go("restore")}>{t("wiz.restore")}</button>
-            <button className="btn btn-primary btn-block" onClick={() => { setRestored(null); go("microsoft"); }}>{t("wiz.fresh")}</button>
-          </div>
-        </div>
-      )}
+      {step === "welcome" && <Welcome onRestore={() => go("restore")} onFresh={() => { setRestored(null); go("microsoft"); }} />}
 
       {step === "restore" && (
         <form className="wiz-body" onSubmit={openBackup}>
@@ -378,15 +368,46 @@ export function Wizard({ onDone }: { onDone: (vaults: Vault[]) => void }) {
       )}
 
       {step === "done" && (
-        <div className="auth">
-          <div className="shield-wrap"><div className="shield"><IconCheck /></div></div>
-          <h1>{t("wiz.doneTitle")}</h1>
-          <p className="lede">{t("wiz.doneLede", { n: vaults.length })}</p>
-          <div className="form">
-            <button className="btn btn-primary btn-block" onClick={() => onDone(vaults)}>{t("wiz.start")}</button>
+        <div className="lk">
+          <div className="boot">
+            <span><span className="ok">[ OK ]</span> {t("c.logLoaded", { n: vaults.length })}</span>
           </div>
+          <ScrambleTitle text={t("wiz.doneTitle")} />
+          <p className="lede">{t("wiz.doneLede", { n: vaults.length })}</p>
+          <button className="go" onClick={() => onDone(vaults)}>
+            <span>{t("wiz.start").toUpperCase()}</span>
+            <span>⏎</span>
+          </button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Primer paso, con el lenguaje de consola de la pantalla de desbloqueo. */
+function Welcome({ onRestore, onFresh }: { onRestore: () => void; onFresh: () => void }) {
+  const t = useT();
+  const lines = useMemo<BootLine[]>(() => [
+    { lvl: "ok", txt: t("c.wizBoot1") },
+    { lvl: "info", txt: t("c.wizBoot2") },
+    { lvl: "info", txt: t("c.wizBoot3") },
+  ], [t]);
+  const boot = useBoot(lines);
+  return (
+    <div className="lk">
+      <Boot lines={boot} />
+      <ScrambleTitle text={t("c.wizTitle")} />
+      <p className="lede">{rich(t("wiz.welcomeLede"))}</p>
+      <div className="pn auth">
+        <span className="lg">{t("c.setup")}</span>
+        <span className="cmdl"><b>kp@android</b>:~$ init</span>
+        <div className="wiz-q">{t("wiz.haveBackup")}</div>
+        <button className="btn btn-block" onClick={onRestore}>{t("wiz.restore")}</button>
+      </div>
+      <button className="go" onClick={onFresh}>
+        <span>{t("wiz.fresh").toUpperCase()}</span>
+        <span>⏎</span>
+      </button>
     </div>
   );
 }

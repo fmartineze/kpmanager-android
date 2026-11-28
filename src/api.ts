@@ -230,6 +230,8 @@ export const api = {
   /** Menú Compartir de Android con la entrada en texto (lo construye Rust). */
   shareEntry: (vaultId: string, entry: string, includeCustom: boolean, includeNotes: boolean, lang: string, title: string) =>
     invoke<void>("share_entry", { vaultId, entry, includeCustom, includeNotes, lang, title }),
+  /** QR con un campo (`password`, `username`, `url`, `totp`, `custom:…`) o con la ficha (`all`). Lo genera Rust. */
+  entryQr: (vaultId: string, entry: string, field: string, lang: string) => invoke<QrView>("entry_qr", { vaultId, entry, field, lang }),
   cacheInfo: () => invoke<CacheInfo>("cache_info"),
   cacheClear: () => invoke<CacheInfo>("cache_clear"),
   setCacheDays: (days: number) => invoke<CacheInfo>("set_cache_days", { days }),
@@ -245,6 +247,15 @@ export const api = {
 export const CLIPBOARD_SECS = 30;
 
 export const errMsg = (e: unknown) => errorText(e);
+
+/** Nombre que se muestra de una entrada: su título o, si no tiene, el usuario. Vacío si no hay ninguno. */
+export const entryName = (e: { title: string; username: string }) => e.title.trim() || e.username.trim();
+
+/** Rejilla de un código QR: `cells` tiene `size × size` caracteres por filas; `1` = módulo oscuro. */
+export interface QrView {
+  size: number;
+  cells: string;
+}
 export const errCode = (e: unknown) => (e && typeof e === "object" ? (e as { code?: string }).code : undefined);
 
 /** ¿Es este error un fallo de red (para seguir con la copia local sin alarmar)? */

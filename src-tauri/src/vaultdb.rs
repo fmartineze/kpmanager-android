@@ -524,7 +524,12 @@ pub fn report(db: &Database, entry_ids: &[String], opts: ReportOptions, lang: &s
         if i > 0 {
             out.push('\n');
         }
-        let title = e.get_title().filter(|t| !t.trim().is_empty()).unwrap_or("-");
+        // Sin título, el usuario (como en la lista).
+        let title = e
+            .get_title()
+            .filter(|t| !t.trim().is_empty())
+            .or_else(|| e.get(fields::USERNAME).filter(|u| !u.trim().is_empty()))
+            .unwrap_or("-");
         out.push_str(&format!("== {} ==\n", one_line(title)));
         let mut line = |label: &str, value: Option<&str>| {
             if let Some(v) = value.filter(|v| !v.is_empty()) {

@@ -9,10 +9,13 @@ import { VaultBrowser } from "./components/VaultBrowser";
 import { FolderPicker } from "./components/FolderPicker";
 import { Modal } from "./components/Modal";
 import { Alert, Check, Note, Segmented } from "./components/ui";
-import { IconAlert, IconCheck, IconDownload, IconEdit, IconFingerprint, IconKey, IconTrash, IconLock, IconRefresh, IconSearch, IconSettings, IconShield, IconStar, IconX } from "./components/Icons";
+import {
+  Avatar, Bar, Boot, BootLine, Level, LogLine, LogPanel, mix, now, pad2, reducedMotion, ScrambleTitle, StatusLine, ToastItem, Toasts, useBoot,
+  useCountdown,
+} from "./components/Console";
+import { IconDownload, IconEdit, IconFingerprint, IconKey, IconTrash, IconLock, IconRefresh, IconSettings, IconStar, IconX } from "./components/Icons";
 
 type Phase = "loading" | "wizard" | "locked" | "ready";
-type Toast = { msg: string; kind: "ok" | "error"; key: number } | null;
 
 /** Sin actividad durante este tiempo, se bloquea. */
 const AUTO_LOCK_MS = 3 * 60 * 1000;
@@ -47,8 +50,6 @@ const UPDATE_IGNORED = "kp.ignoredUpdate";
 const UPDATE_EVERY_MS = 24 * 60 * 60 * 1000;
 
 const fmtBytes = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
-const initial = (s: string) => (s.trim()[0] ?? "?").toUpperCase();
-const hue = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 6;
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 /** Qué fichero de clave tocaría en automático (misma regla que en Rust), para explicarlo en la ficha. */
@@ -61,41 +62,116 @@ function autoKey(v: Vault, keys: KeyFile[]): KeyState {
   return k ? { ...none, id: k.id, name: k.name, by: byName ? "name" : "default" } : { ...none, missing: true };
 }
 
+/** Campo de contraseña de consola: puntos y cursor de bloque; el `<input>` real va encima, transparente. */
+function PwLine({ value, onChange, disabled, autoFocus, ariaLabel, invalid }: {
+  value: string;
+  onChange: (v: string) => void;
+  disabled: boolean;
+  autoFocus?: boolean;
+  ariaLabel: string;
+  invalid?: boolean;
+}) {
+  const t = useT();
+  const [focus, setFocus] = useState(false);
+  return (
+    <label className="pwl">
+      <span className="who">{t("c.password")}</span>
+      <span className="dots">{"•".repeat(Math.min(value.length, 18))}</span>
+      {focus && !disabled && <span className="cur" aria-hidden="true" />}
+      <input
+        className="ghost"
+        type="password"
+        autoComplete="off"
+        autoFocus={autoFocus}
+        enterKeyHint="go"
+        aria-label={ariaLabel}
+        aria-invalid={invalid || undefined}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        onFocus={() => setFocus(true)}
+        onBlur={() => setFocus(false)}
+      />
+    </label>
+  );
+}
+
 /**
  * Pantalla de desbloqueo. Si la maestra cambió en Windows, pide la otra (la nueva o la anterior, según la que se
  * escribió) y actualiza el móvil sin repetir el asistente.
  */
-function Unlock({ onUnlocked, notice }: { onUnlocked: (v: Vault[], rekeyed: boolean) => void; notice: string | null }) {
+function Unlock({ onUnlocked, notice, version, idle }: {
+  onUnlocked: (v: Vault[], rekeyed: boolean) => void;
+  notice: string | null;
+  version: string;
+  /** Se bloqueó por inactividad (no es el arranque). */
+  idle: boolean;
+}) {
   const t = useT();
   const [pw, setPw] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [shake, setShake] = useState(false);
+  const [phase, setPhase] = useState<"idle" | "busy" | "err" | "ok">("idle");
+  const [shake, setShake] = useState<"sa" | "sb" | "">("");
+  const [tries, setTries] = useState(0);
+  const [echo, setEcho] = useState<string[]>([]);
+  const [ulog, setUlog] = useState<BootLine[]>([]);
   const [bio, setBio] = useState(false);
   // `new`: se escribió la anterior y falta la nueva; `old`: al revés.
   const [mode, setMode] = useState<"normal" | "new" | "old">("normal");
+
+  const bootLines = useMemo<BootLine[]>(() => {
+    const l: BootLine[] = [
+      { lvl: "ok", txt: t("c.bootStart", { v: version || "…" }) },
+      { lvl: "ok", txt: t("c.bootConfig") },
+    ];
+    if (bio) l.push({ lvl: "ok", txt: t("c.bootBio") });
+    if (idle) l.push({ lvl: "warn", txt: t("c.bootIdle") });
+    l.push({ lvl: "info", txt: t("c.bootWait") });
+    return l;
+  }, [t, version, bio, idle]);
+  const booted = useBoot(bootLines);
+
+  const log = (lvl: Level, txt: string) => setUlog((u) => [...u, { lvl, txt }].slice(-2));
+
+  const fail = (msg: string) => {
+    setPhase("err");
+    setTries((n) => n + 1);
+    // Alterna la animación para que vuelva a vibrar en fallos seguidos.
+    setShake((s) => (s === "sa" ? "sb" : "sa"));
+    log("err", msg);
+  };
 
   const failed = (e: unknown) => {
     const code = errCode(e);
     if (code === "masterChanged" || code === "masterNew") {
       setMode(code === "masterChanged" ? "new" : "old");
-      setError("");
+      setPhase("idle");
       setPw("");
+      setEcho([]);
+      log("warn", t("c.bootRekey"));
       return;
     }
-    setError(errMsg(e));
-    setShake(true);
+    fail(errMsg(e));
+  };
+
+  // Éxito: «Acceso concedido» un instante y a la lista.
+  const granted = (v: Vault[], rekeyed: boolean) => {
+    setPhase("ok");
+    log("ok", t("c.granted"));
+    window.setTimeout(() => onUnlocked(v, rekeyed), reducedMotion() ? 0 : 400);
   };
 
   const tryBio = useCallback(async () => {
-    setError("");
+    setPhase("busy");
+    log("info", t("c.busy"));
     try {
       const v = await api.bioUnlock(t("unlock.bioTitle"), t("unlock.bioCancel"));
-      if (v) onUnlocked(v, false);
+      if (v) granted(v, false);
+      else setPhase("idle");
     } catch (e) {
       failed(e);
       if (errCode(e) === "bioInvalidated") setBio(false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onUnlocked, t]);
 
   // Con la huella activada se pide sola al aparecer (o al volver a la app si se bloqueó en segundo plano).
@@ -115,57 +191,86 @@ function Unlock({ onUnlocked, notice }: { onUnlocked: (v: Vault[], rekeyed: bool
     return () => document.removeEventListener("visibilitychange", go);
   }, [tryBio]);
 
+  function onPw(v: string) {
+    // Eco decorativo: 2 dígitos hex aleatorios por carácter. No dice nada de la contraseña.
+    setEcho((ec) => {
+      const next = ec.slice(0, v.length);
+      while (next.length < v.length) next.push(Math.floor(Math.random() * 256).toString(16).padStart(2, "0"));
+      return next;
+    });
+    setPw(v);
+    if (phase === "err") setPhase("idle");
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
-    setBusy(true);
-    setError("");
+    if (phase === "busy" || phase === "ok" || !pw) return;
+    setPhase("busy");
+    log("info", t("c.busy"));
     try {
       const rekeying = mode !== "normal";
       const v = rekeying ? await api.rekey(pw) : await api.unlock(pw);
       setPw("");
-      onUnlocked(v, rekeying);
+      setEcho([]);
+      granted(v, rekeying);
     } catch (err) {
       // Si caducó lo escrito antes (se bloqueó entre medias), se vuelve a empezar.
       if (errCode(err) === "rekeyExpired") setMode("normal");
       failed(err);
-    } finally {
-      setBusy(false);
     }
   }
 
+  const busy = phase === "busy" || phase === "ok";
+  const title =
+    phase === "ok" ? t("c.titleGranted") : phase === "err" ? t("c.titleDenied") : mode !== "normal" ? t("c.titleRekey") : t("c.titleLocked");
+
   return (
-    <div className="auth">
-      <div className="shield-wrap"><div className="shield"><IconShield /></div></div>
-      <span className="chip-lock"><IconLock className="s14" /> {t("unlock.chip")}</span>
-      <h1>{mode === "normal" ? t("unlock.title") : t("unlock.rekeyTitle")}</h1>
-      <p className="lede">{rich(t(mode === "new" ? "unlock.rekeyNew" : mode === "old" ? "unlock.rekeyOld" : "unlock.lede"))}</p>
-      {mode === "normal" && notice && <Note>{notice}</Note>}
-      <form className={`form ${shake ? "shake" : ""}`} onSubmit={submit} onAnimationEnd={() => setShake(false)}>
-        <div className={`input ${error ? "is-error" : ""}`}>
-          <IconKey className="s16" />
-          <input className="input-el" type="password" autoComplete="off" autoFocus={mode !== "normal"}
-            placeholder={t(mode === "new" ? "unlock.newMaster" : mode === "old" ? "unlock.oldMaster" : "unlock.master")}
-            value={pw} onChange={(e) => setPw(e.target.value)} />
+    <>
+      <form className="lk" onSubmit={submit}>
+        <Boot lines={[...booted, ...ulog]} />
+        <ScrambleTitle text={title} k={`${phase}-${tries}-${mode}`} />
+        <p className="lede">{rich(t(mode === "new" ? "unlock.rekeyNew" : mode === "old" ? "unlock.rekeyOld" : "unlock.lede"))}</p>
+        {mode === "normal" && notice && <div className="lk-notice"><Alert kind="warn">{notice}</Alert></div>}
+        <div className={`pn auth ${phase === "err" ? `err ${shake}` : phase === "ok" ? "ok" : ""} ${busy ? "dis" : ""}`}>
+          <span className="lg">{t("c.auth")}</span>
+          <span className="cmdl"><b>kp@android</b>:~$ {mode === "normal" ? "unlock --master" : mode === "new" ? "rekey --new" : "rekey --old"}</span>
+          <PwLine
+            value={pw}
+            onChange={onPw}
+            disabled={busy}
+            autoFocus={mode !== "normal"}
+            invalid={phase === "err"}
+            ariaLabel={t(mode === "new" ? "unlock.newMaster" : mode === "old" ? "unlock.oldMaster" : "unlock.master")}
+          />
+          <span className="echo" aria-hidden="true">{echo.length ? `0x ${echo.slice(-16).join(" ")}` : "0x — — — —"}</span>
         </div>
-        {error && <Alert kind="err">{error}</Alert>}
-        <button className="btn btn-primary btn-block" disabled={busy || !pw}>
-          {busy && <span className="spin" />} {busy ? t("unlock.busy") : mode === "normal" ? t("unlock.unlock") : t("unlock.rekey")}
+        <button className={`go ${phase === "busy" ? "busy" : ""}`} disabled={!pw && phase !== "busy"}>
+          <span>{phase === "busy" ? t("c.busyBtn") : mode === "normal" ? t("c.unlockBtn") : t("c.rekeyBtn")}</span>
+          <span>⏎</span>
         </button>
         {mode !== "normal" && (
-          <button type="button" className="btn btn-link" onClick={() => {
+          <button type="button" className="btn ghost btn-block lk-extra" onClick={() => {
             api.lock(false).catch(() => {});
             setMode("normal");
             setPw("");
-            setError("");
+            setEcho([]);
+            setPhase("idle");
           }}>{t("common.cancel")}</button>
         )}
         {bio && mode === "normal" && (
-          <button type="button" className="btn btn-secondary btn-block" onClick={tryBio} disabled={busy}>
-            <IconFingerprint className="s16" /> {t("unlock.bio")}
+          <button type="button" className="btn btn-block lk-extra" onClick={tryBio} disabled={busy}>
+            <IconFingerprint className="s16" /> {t("c.bioBtn")}
           </button>
         )}
       </form>
-    </div>
+      <StatusLine screen="lock">
+        <span className="sg">{t("c.tries", { n: tries })}</span>
+        <span className={phase === "ok" ? "sg ok glow" : phase === "err" ? "sg err" : "sg b blink"}>
+          <span className="d" />
+          {phase === "ok" ? t("c.openSl") : phase === "err" ? t("c.deniedSl") : t("c.locked")}
+        </span>
+      </StatusLine>
+    </>
   );
 }
 
@@ -251,7 +356,7 @@ function Settings({ version, keyCount, onClose, onReset, onKeys, onFolder, onChe
   }
 
   return (
-    <Modal title={t("set.title")} icon={<IconSettings className="s16" />} onClose={onClose}>
+    <Modal title={t("set.title")} command="config" onClose={onClose}>
       <div className="section">
         <div className="kv"><span>{t("set.account")}</span><b>{info?.account.upn ?? "…"}</b></div>
         <div className="kv-edit">
@@ -398,6 +503,26 @@ function Settings({ version, keyCount, onClose, onReset, onKeys, onFolder, onChe
   );
 }
 
+/**
+ * Progreso de la apertura. El proceso real no informa de su avance: sube deprisa al principio y se frena antes del
+ * 100 % (indeterminado en la práctica) hasta que termina.
+ */
+function useOpeningProgress(active: boolean): number {
+  const [p, setP] = useState(0);
+  useEffect(() => {
+    if (!active) {
+      setP(0);
+      return;
+    }
+    const t0 = Date.now();
+    const id = window.setInterval(() => setP(Math.min(0.94, 1 - Math.exp(-(Date.now() - t0) / 700))), 45);
+    return () => window.clearInterval(id);
+  }, [active]);
+  return p;
+}
+
+const ASCII = "┌──────────────┐\n│  ∅   .kdbx   │\n└──────────────┘";
+
 export default function App() {
   const t = useT();
   const [phase, setPhase] = useState<Phase>("loading");
@@ -407,7 +532,12 @@ export default function App() {
   const [tag, setTag] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [settings, setSettings] = useState(false);
-  const [toast, setToast] = useState<Toast>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [log, setLog] = useState<LogLine[]>([]);
+  // Sin conexión con OneDrive en la última sincronización.
+  const [netDown, setNetDown] = useState(false);
+  // La pantalla de bloqueo viene de la inactividad (no del arranque).
+  const [idleLocked, setIdleLocked] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [keys, setKeys] = useState<KeyFile[]>([]);
   const [keysOpen, setKeysOpen] = useState(false);
@@ -417,13 +547,23 @@ export default function App() {
   const [opening, setOpening] = useState<string | null>(null);
   const [unlockNotice, setUnlockNotice] = useState<string | null>(null);
   const [update, setUpdate] = useState<Release | null>(null);
-  const toastTimer = useRef<number>(0);
+  const seq = useRef(0);
 
-  const showToast = useCallback((msg: string, kind: "ok" | "error" = "ok") => {
-    window.clearTimeout(toastTimer.current);
-    setToast({ msg, kind, key: Date.now() });
-    toastTimer.current = window.setTimeout(() => setToast(null), 3800);
+  /** Línea en el panel «registro». */
+  const addLog = useCallback((lvl: Level, msg: string) => {
+    setLog((l) => [...l, { id: ++seq.current, t: now(), lvl, msg }].slice(-6));
   }, []);
+
+  /** Aviso (y su línea en el registro). Se apilan; éxito 4 s, error 7 s. */
+  const showToast = useCallback(
+    (msg: string, kind: "ok" | "error" = "ok") => {
+      const k: "ok" | "err" = kind === "error" ? "err" : "ok";
+      setToasts((ts) => [...ts, { id: ++seq.current, kind: k, msg }].slice(-3));
+      addLog(k, msg);
+    },
+    [addLog],
+  );
+  const closeToast = useCallback((id: number) => setToasts((ts) => ts.filter((x) => x.id !== id)), []);
 
   const refreshStatus = useCallback(async () => {
     const s = await api.status();
@@ -436,8 +576,11 @@ export default function App() {
   }, [refreshStatus]);
 
   /** `clearClipboard`: no al bloquear por salir de la app (lo copiado es para pegarlo en otra). */
-  const lock = useCallback(async (clearClipboard = true) => {
+  const lock = useCallback(async (clearClipboard = true, idle = false) => {
     await api.lock(clearClipboard).catch(() => {});
+    setIdleLocked(idle);
+    setLog([]);
+    setNetDown(false);
     setBrowsing(null);
     setOpening(null);
     setVaults([]);
@@ -462,18 +605,19 @@ export default function App() {
         if (pickerOpen()) return;
         hiddenAt = Date.now();
         // Puede no dispararse con la app en segundo plano: por eso también se comprueba al volver.
-        bgTimer = window.setTimeout(() => lock(false), BACKGROUND_GRACE_MS);
+        bgTimer = window.setTimeout(() => lock(false, true), BACKGROUND_GRACE_MS);
       } else {
         window.clearTimeout(bgTimer);
-        if (hiddenAt && Date.now() - hiddenAt >= BACKGROUND_GRACE_MS) lock(false);
+        if (hiddenAt && Date.now() - hiddenAt >= BACKGROUND_GRACE_MS) lock(false, true);
         hiddenAt = 0;
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
-    let timer = window.setTimeout(lock, AUTO_LOCK_MS);
+    const idleLock = () => lock(true, true);
+    let timer = window.setTimeout(idleLock, AUTO_LOCK_MS);
     const reset = () => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(lock, AUTO_LOCK_MS);
+      timer = window.setTimeout(idleLock, AUTO_LOCK_MS);
     };
     const events = ["pointerdown", "keydown", "scroll"] as const;
     events.forEach((e) => window.addEventListener(e, reset, { passive: true }));
@@ -491,21 +635,25 @@ export default function App() {
       try {
         const r = await api.sync();
         setVaults(r.vaults);
+        setNetDown(false);
         if (r.changed) showToast(t("sync.updated"));
         else if (manual) showToast(t("sync.same"));
+        else addLog("ok", t("sync.same"));
       } catch (e) {
         if (errCode(e) === "masterChangedSync") {
           // Rust ya guardó el fichero nuevo y cerró la sesión: al desbloquear se pedirá la maestra nueva.
           setUnlockNotice(t("unlock.changedSync"));
           lock(false);
         } else if (isNetwork(e)) {
+          setNetDown(true);
           if (manual) showToast(t("sync.offline"), "error");
+          else addLog("warn", t("sync.offline"));
         } else showToast(errMsg(e), "error");
       } finally {
         setSyncing(false);
       }
     },
-    [showToast, t, lock],
+    [showToast, addLog, t, lock],
   );
 
   // Versión nueva: al desbloquear, como mucho una vez al día (o a mano desde Ajustes).
@@ -555,8 +703,14 @@ export default function App() {
   const openVault = async (v: Vault) => {
     if (opening) return;
     setOpening(v.id);
+    addLog("info", t("c.logOpening", { name: v.client }));
+    const t0 = Date.now();
     try {
       const r = await api.openVault(v.id);
+      // Un mínimo para que la animación de apertura se perciba.
+      const wait = (reducedMotion() ? 0 : 600) - (Date.now() - t0);
+      if (wait > 0) await new Promise((ok) => window.setTimeout(ok, wait));
+      addLog("ok", t("c.logOpened", { name: v.client }));
       setBrowsing({ vault: v, tree: r.tree, offline: r.offline });
     } catch (e) {
       showToast(errMsg(e), "error");
@@ -569,6 +723,7 @@ export default function App() {
 
   const closeVault = () => {
     api.closeVault().catch(() => {});
+    if (browsing) addLog("info", t("c.logClosed", { name: browsing.vault.client }));
     setBrowsing(null);
     // El vault recién usado sube en la lista.
     api.keys().then(applyLib).catch(() => {});
@@ -578,6 +733,8 @@ export default function App() {
     setVaults(v);
     setPhase("ready");
     setUnlockNotice(null);
+    addLog("ok", t("c.logSession"));
+    addLog("ok", t("c.logLoaded", { n: v.length }));
     if (rekeyed) showToast(t("unlock.rekeyed"));
     checkUpdate(false);
     api.keys().then(applyLib).catch(() => {});
@@ -599,47 +756,54 @@ export default function App() {
     (v) => (!q || norm(v.client).includes(q) || norm(v.file).includes(q)) && (!tag || v.tags.some((x) => x.toLowerCase() === tag.toLowerCase())),
   );
   const filtering = !!q || !!tag;
+  const prog = useOpeningProgress(!!opening);
+  const countdown = useCountdown(AUTO_LOCK_MS, phase === "ready");
+  const offline = netDown || !!browsing?.offline;
   const selectedVault = vaults.find((v) => v.id === selected) ?? null;
 
   let body;
-  if (phase === "loading") body = <div className="empty"><span className="spin lg" /></div>;
-  else if (phase === "wizard") body = <Wizard onDone={(v) => { refreshStatus(); unlocked(v); }} />;
-  else if (phase === "locked") body = <Unlock onUnlocked={unlocked} notice={unlockNotice} />;
-  else if (browsing)
+  let path = "~/";
+  if (phase === "loading") body = <div className="empty"><span className="spin big" /></div>;
+  else if (phase === "wizard") {
+    path = "~/init";
+    body = <Wizard onDone={(v) => { refreshStatus(); unlocked(v); }} />;
+  } else if (phase === "locked") {
+    path = "~/lock";
+    body = <Unlock onUnlocked={unlocked} notice={unlockNotice} version={status?.version ?? ""} idle={idleLocked} />;
+  } else if (browsing) {
+    path = `~/vaults/${browsing.vault.client.toLowerCase().replace(/\s+/g, "-")}`;
     body = <VaultBrowser vault={browsing.vault} tree={browsing.tree} offline={browsing.offline} onBack={closeVault} notify={showToast} />;
-  else
+  } else {
+    path = "~/vaults";
     body = (
       <>
-        <div className="head">
-          <div className="meta">
-            <span className="count">
-              {filtering
-                ? rich(t("count.of", { n: `<b>${filtered.length}</b>`, total: vaults.length }))
-                : rich(t(vaults.length === 1 ? "count.client" : "count.clients", { n: `<b>${vaults.length}</b>` }))}
-            </span>
-            <div className="actions">
-              <button className="btn btn-icon" aria-label={t("tip.sync")} onClick={() => sync(true)} disabled={syncing}>
-                {syncing ? <span className="spin" /> : <IconRefresh />}
-              </button>
-              <button className="btn btn-icon" aria-label={t("tip.settings")} onClick={() => setSettings(true)}><IconSettings /></button>
-              <button className="btn btn-icon" aria-label={t("tip.lock")} onClick={() => lock()}><IconLock /></button>
-            </div>
+        {update && (
+          <div className="update-bar">
+            <span className="tg">[ .. ]</span>
+            <span className="tx">{t("update.available", { v: update.version })}</span>
+            <button className="btn btn-link" onClick={() => api.openLink(update.url).catch((e) => showToast(errMsg(e), "error"))}>{t("update.see")}</button>
+            <button className="tb" aria-label={t("update.ignore")} onClick={() => {
+              writePref(UPDATE_IGNORED, update.version);
+              setUpdate(null);
+            }}><IconX /></button>
           </div>
-          <div className="search">
-            <IconSearch />
-            <input className="input-el" type="search" enterKeyHint="search" placeholder={t("search.placeholder")} value={query} onChange={(e) => setQuery(e.target.value)} />
-            {query && <button className="clear" onClick={() => setQuery("")} aria-label={t("search.clear")}><IconX className="s14" /></button>}
-          </div>
-          {update && (
-            <div className="update-bar">
-              <span>{t("update.available", { v: update.version })}</span>
-              <button className="btn btn-link" onClick={() => api.openLink(update.url).catch((e) => showToast(errMsg(e), "error"))}>{t("update.see")}</button>
-              <button className="btn btn-icon plain" aria-label={t("update.ignore")} onClick={() => {
-                writePref(UPDATE_IGNORED, update.version);
-                setUpdate(null);
-              }}><IconX className="s14" /></button>
-            </div>
-          )}
+        )}
+        <label className="pn srch">
+          <span className="lg">{t("c.search")}</span>
+          <span className="ps glow" aria-hidden="true">kp&gt;</span>
+          <span className="ps2" aria-hidden="true">find</span>
+          <input type="search" enterKeyHint="search" placeholder={t("c.searchPh")} value={query} disabled={vaults.length === 0}
+            aria-label={t("search.placeholder")} onChange={(e) => setQuery(e.target.value)} />
+          {query && <button className="tb" onClick={() => setQuery("")} aria-label={t("search.clear")}><IconX /></button>}
+        </label>
+
+        <div className="pn lst">
+          <span className="lg">{t("c.vaults")}</span>
+          <span className="lg r">
+            {filtering
+              ? rich(t("c.countOf", { n: `<b>${pad2(filtered.length)}</b>`, total: pad2(vaults.length) }))
+              : rich(t(vaults.length === 1 ? "c.countClient" : "c.countClients", { n: `<b>${pad2(vaults.length)}</b>` }))}
+          </span>
           {tags.length > 0 && (
             <div className="tagbar" role="group" aria-label={t("list.tagFilter")}>
               <button className={`tagchip ${tag ? "" : "on"}`} onClick={() => setTag(null)}>{t("list.tagAll")}</button>
@@ -653,46 +817,71 @@ export default function App() {
               })}
             </div>
           )}
-        </div>
-        {vaults.length === 0 ? (
-          <div className="empty"><p>{t("list.empty")}</p></div>
-        ) : filtered.length === 0 ? (
-          <div className="empty">
-            <div className="empty-art neutral"><IconSearch /></div>
-            <h2>{t("list.noResults")}</h2>
-            <p>{t("list.noResultsText", { q: query.trim() })}</p>
-          </div>
-        ) : (
-          <div className="list">
-            {filtered.map((v, i) => (
-              <div key={v.id} className={`row tall ${selected === v.id ? "is-focus" : ""}`}
-                style={{ animation: "kp-fade-up var(--kp-dur-base) var(--kp-ease-out) backwards", animationDelay: `${Math.min(i, 12) * 22}ms` }}>
-                <button className="row-main" onClick={() => openVault(v)} disabled={!!opening}>
-                  <span className={`avatar av-${hue(v.client)}`}>{initial(v.client)}</span>
-                  <span className="row-text">
-                    <span className="row-name">{v.client}</span>
-                    {v.key.missing ? (
-                      <span className="row-sub warn">{t("list.keyMissing", { name: v.keyfile ?? "" })}</span>
-                    ) : (
-                      <span className="row-sub">{v.file}{v.key.name ? ` · ${t("list.keyfile", { name: v.key.name })}` : ""}</span>
-                    )}
-                  </span>
-                  {v.tags.length > 0 && (
-                    <span className="row-tags">
-                      <span className="tag-badge">{v.tags[0]}</span>
-                      {v.tags.length > 1 && <span className="tag-badge more">+{v.tags.length - 1}</span>}
-                    </span>
-                  )}
-                  {v.favorite && <span className="row-fav"><IconStar className="s14" /></span>}
-                  {opening === v.id && <span className="spin" aria-label={t("vault.opening", { name: v.client })} />}
-                </button>
-                <button className={`btn btn-icon plain ${v.key.missing ? "warn" : ""}`} onClick={() => setSelected(v.id)} aria-label={t("vault.keySettings")}>
-                  <IconKey className="s16" />
-                </button>
+          {vaults.length === 0 ? (
+            <div className="empty">
+              <pre className="ascii glow" aria-hidden="true">{ASCII}</pre>
+              <p className="lede">{t("list.empty")}</p>
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="list">
+              <div className="nores">
+                <span className="e">{t("c.noMatch")}</span>
+                <span>{query.trim() ? t("c.noMatchQ", { q: query.trim() }) : t("c.noMatchTag", { tag: tag ?? "" })}</span>
+                <button onClick={() => { setQuery(""); setTag(null); }}>{t("c.clear")}</button>
               </div>
-            ))}
-          </div>
-        )}
+            </div>
+          ) : (
+            <div className="list" role="list" aria-label={t("c.listLabel")}>
+              {filtered.map((v) => {
+                const isOpening = opening === v.id;
+                let label = v.client;
+                if (isOpening && !reducedMotion()) {
+                  const [a, b] = mix(v.client, Math.floor(prog * v.client.length));
+                  label = a + b;
+                }
+                return (
+                  <div key={v.id} role="listitem" className={`r tall ${isOpening ? "opening" : opening ? "off" : ""}`}>
+                    <button className="rm" onClick={() => openVault(v)} disabled={!!opening} aria-label={t("vault.opening", { name: v.client })}>
+                      <span className="car" aria-hidden="true">▸</span>
+                      <Avatar name={v.client} />
+                      <span className="row-text">
+                        <span className="nm">{label}</span>
+                        {v.key.missing ? (
+                          <span className="row-sub warn">[FAIL] {t("list.keyMissing", { name: v.keyfile ?? "" })}</span>
+                        ) : (
+                          <span className="row-sub">{v.file}{v.key.name ? ` · ${t("list.keyfile", { name: v.key.name })}` : ""}</span>
+                        )}
+                      </span>
+                      {v.tags.length > 0 && !isOpening && (
+                        <span className="row-tags">
+                          <span className="tag-badge">{v.tags[0]}</span>
+                          {v.tags.length > 1 && <span className="tag-badge more">+{v.tags.length - 1}</span>}
+                        </span>
+                      )}
+                      {v.favorite && !isOpening && <span className="row-fav" aria-label="★"><IconStar /></span>}
+                      {isOpening && <span className="st">{pad2(Math.round(prog * 100))}%</span>}
+                    </button>
+                    <button className={`ed ${v.key.missing ? "warn" : ""}`} onClick={() => setSelected(v.id)} aria-label={t("vault.keySettings")} disabled={!!opening}>
+                      <IconKey />
+                    </button>
+                    {isOpening && <span className="pbar" style={{ width: `${Math.round(prog * 100)}%` }} />}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <LogPanel lines={log} />
+
+        <div className="keys">
+          <button className="k pri" onClick={() => sync(true)} disabled={syncing}>
+            <kbd>{syncing ? <span className="spin" /> : <IconRefresh />}</kbd>{t("c.keySync")}
+          </button>
+          <button className="k" onClick={() => setSettings(true)}><kbd><IconSettings /></kbd>{t("c.keySettings")}</button>
+          <button className="k" onClick={() => lock()}><kbd><IconLock /></kbd>{t("c.keyLock")}</button>
+        </div>
+
         {selectedVault && (
           <VaultSheet
             vault={selectedVault}
@@ -758,19 +947,21 @@ export default function App() {
         )}
       </>
     );
+  }
 
   return (
     <div className="win app-win mobile">
+      <span className="crt" aria-hidden="true" />
+      <Bar path={path} />
       {body}
-      {toast && (
-        <div className="toasts">
-          <div key={toast.key} className={`toast ${toast.kind === "error" ? "err" : "ok"}`}>
-            <span className="toast-ic">{toast.kind === "error" ? <IconAlert className="s16" /> : <IconCheck className="s16" />}</span>
-            <div className="toast-txt">{toast.msg}</div>
-            <button className="btn btn-icon plain" onClick={() => setToast(null)} aria-label={t("common.close")}><IconX className="s14" /></button>
-          </div>
-        </div>
+      {phase === "ready" && (
+        <StatusLine screen={browsing ? "vault" : "vaults"}>
+          <span className="sg">⏱ {countdown}</span>
+          {offline && <span className="sg err">{t("c.offline")}</span>}
+          <span className="sg ok"><span className="d" />{t("c.session")}</span>
+        </StatusLine>
       )}
+      <Toasts items={toasts} onClose={closeToast} />
     </div>
   );
 }

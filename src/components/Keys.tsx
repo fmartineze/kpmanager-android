@@ -22,6 +22,7 @@ export function KeysModal({ keys, busy, onClose, onImport, onDefault, onDelete }
   return (
     <Modal
       title={t("keys.title")}
+      command="keys list"
       icon={<IconKey className="s16" />}
       onClose={onClose}
       footer={
@@ -103,6 +104,7 @@ export function VaultSheet({ vault, keys, auto, busy, onClose, onChoose, onImpor
   return (
     <Modal
       title={vault.client}
+      command="vault keyfile"
       subtitle={vault.file}
       icon={<IconKey className="s16" />}
       onClose={onClose}

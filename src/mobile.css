@@ -1,107 +1,153 @@
-/* Ajustes para el móvil sobre kp.css y app.css (mismo sistema de diseño que la app de Windows). */
+/* Ajustes para el móvil sobre kp.css y app.css (mismo sistema de diseño «Consola» que la app de Windows). */
 
 /* Pantalla completa, respetando la barra de estado, el notch y la barra de gestos. */
 .win.mobile {
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   -webkit-tap-highlight-color: transparent;
 }
-.win.mobile > * { position: relative; z-index: 1; }
+.win.mobile > :not(.crt) { position: relative; z-index: 1; }
 /* …salvo las capas que flotan sobre la pantalla: si no, el diálogo crece con su contenido y se corta abajo
    en vez de desplazarse. */
-.win.mobile > .scrim, .win.mobile > .toasts { position: absolute; }
-.win.mobile > .scrim { z-index: 10; }
+.win.mobile > .scrim, .win.mobile > .toasts, .win.mobile > .link-confirm { position: absolute; }
+.win.mobile > .scrim { z-index: 20; }
 .win.mobile > .toasts { z-index: 30; }
+.win.mobile > .link-confirm { z-index: 25; bottom: calc(14px + env(safe-area-inset-bottom)); }
 
-/* Sin barra de título: los diálogos ocupan toda la pantalla útil. */
+/* Cabecera sin botones de ventana: solo marca y ruta. */
+.bar { padding: 0 14px; }
+.bar-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Los diálogos ocupan toda la pantalla útil. */
 .scrim { inset: 0; padding: max(14px, env(safe-area-inset-top)) 12px max(14px, env(safe-area-inset-bottom)); }
-.toasts { bottom: max(14px, env(safe-area-inset-bottom)); }
+.toasts { bottom: calc(var(--kp-h-status) + 12px + env(safe-area-inset-bottom)); }
+.win:not(:has(.sl)) .toasts { bottom: calc(14px + env(safe-area-inset-bottom)); }
 
 /* En táctil no hay hover: sin saltos ni brillos al tocar. */
 @media (hover: none) {
-  .row:hover, .btn:hover, .btn-icon:hover { transform: none; }
-  .row:hover::before { animation: none; }
+  .btn:hover, .btn-icon:hover { transform: none; }
+  .r:hover:not(.sel):not(.opening):not(.open) { background: transparent; }
+  .r:active:not(.opening):not(.off) { background: var(--kp-panel-2); }
   .tip { display: none; }
 }
 
 /* Los campos de 16 px evitan que Android haga zoom al enfocar. */
-.input-el, .search .input-el { font-size: 16px; }
+.input-el, .srch input, .inp input { font-size: 16px; }
 .input-el[type="search"]::-webkit-search-cancel-button { display: none; }
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .grow { flex: 1; }
 
-.head { padding-top: 10px; }
+/* Zonas de pulsación más grandes que en el escritorio. */
+.tb { width: 36px; height: 34px; }
+.srch .tb { margin-right: -4px; }
+.btn { height: 42px; }
+.btn.sm, .btn-sm { height: 36px; }
+.btn-icon { width: 40px; height: 40px; }
+.btn-icon.plain { width: 38px; height: 38px; }
+.ed { width: 40px; height: 40px; }
 
-/* Filas de clientes con una segunda línea (fichero y fichero de clave). */
-.row.tall { height: 64px; }
-.row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; }
-.row-sub { font-size: var(--kp-fs-xs); color: var(--kp-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row-fav { flex: none; color: var(--kp-accent-text); display: grid; place-items: center; }
-.row-fav svg { fill: currentColor; }
+/* Lista principal: filas con una segunda línea (fichero y fichero de clave). */
+.r.tall { height: 58px; }
+.r .row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.r .row-text .nm { flex: none; }
+.r .row-sub { font-size: var(--kp-fs-2xs); color: var(--kp-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r .row-sub.warn { color: var(--kp-err); }
+.row-fav { flex: none; color: var(--kp-accent); display: grid; place-items: center; }
+.row-fav svg { fill: currentColor; width: 13px; height: 13px; }
+.ed.warn { color: var(--kp-err); opacity: 1; }
+/* En pantalla estrecha, una sola etiqueta y corta: el nombre del cliente es lo importante (hay filtro arriba). */
+.r .row-tags { max-width: 28%; }
+.r .row-tags .tag-badge { max-width: 72px; }
+.r .row-tags .tag-badge.more { display: none; }
 .list > .note { margin: 6px 4px 0; }
+.lst .empty .lede { max-width: none; }
+
+/* Barra de teclas táctil: icono en la «tecla» y su nombre. */
+.keys { padding: 10px 14px 12px; }
+.k { height: 44px; justify-content: center; }
+.k kbd { min-width: 26px; height: 26px; }
+.k kbd svg { width: 14px; height: 14px; }
+.k kbd .spin { font-size: 12px; }
+
+/* Registro: más bajo en el móvil para dejar sitio a la lista. */
+.log { height: 70px; }
+
+/* Desbloqueo */
+.lk { padding: 18px 20px 20px; }
+.lk-notice { margin-top: 12px; }
+.lk-extra { margin-top: 8px; }
+.pwl { height: 40px; }
+.pwl .who { width: 84px; }
 
 /* Asistente */
 .wiz { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.wiz .auth { justify-content: flex-end; }
+.wiz .lk { flex: 1; }
+.wiz-q { margin: 10px 0; font-size: var(--kp-fs-sm); color: var(--kp-ink-2); }
 .wiz-top { display: flex; align-items: center; gap: 10px; padding: 10px 16px 0 8px; }
-.wiz-progress { flex: 1; display: flex; gap: 4px; }
-.wiz-progress b { flex: 1; height: 4px; border-radius: 4px; background: var(--kp-border); transition: background var(--kp-dur-base); }
-.wiz-progress b.on { background: var(--kp-accent-grad); }
+.wiz-progress { flex: 1; display: flex; gap: 3px; }
+.wiz-progress b { flex: 1; height: 6px; border-radius: 1px; background: var(--kp-line-2); transition: background var(--kp-d-base); }
+.wiz-progress b.on { background: var(--kp-accent); }
 .wiz-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; padding: 16px 20px 24px; overflow-y: auto; }
-.wiz-title { margin: 8px 0 0; display: flex; align-items: center; gap: 10px; font-family: var(--kp-font-display); font-size: 24px; font-weight: 700; letter-spacing: -.02em; }
-.wiz-title svg { width: 24px; height: 24px; color: var(--kp-accent-text); }
-.wiz-lede { margin: 0; font-size: var(--kp-fs-sm); line-height: var(--kp-lh-relaxed); color: var(--kp-text-2); }
-.wiz-lede strong { color: var(--kp-text); }
+.wiz-title { margin: 8px 0 0; display: flex; align-items: center; gap: 10px; font-size: var(--kp-fs-xl); font-weight: 700; letter-spacing: -.03em; }
+.wiz-title svg { width: 20px; height: 20px; color: var(--kp-accent); }
+.wiz-lede { margin: 0; font-family: var(--kp-sans); font-size: 13px; line-height: 1.55; color: var(--kp-ink-2); }
+.wiz-lede strong { color: var(--kp-ink); }
 
 /* Navegador de carpetas de OneDrive */
-.crumbs { display: flex; align-items: center; gap: 4px; min-height: 36px; }
-.crumb-path { flex: 1; min-width: 0; font-family: var(--kp-font-mono); font-size: 12.5px; color: var(--kp-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
-.pick-list { flex: 1; min-height: 160px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: var(--kp-radius-lg);
-  background: var(--kp-glass); border: 1px solid var(--kp-glass-border); }
-.pick { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 12px; border: 0; border-radius: var(--kp-radius-md); background: transparent;
-  color: var(--kp-text); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
-.pick:active { background: var(--kp-surface-2); }
-.pick svg { color: var(--kp-accent-text); flex: none; }
+.crumb-path { flex: 1; min-width: 0; font-size: 12px; color: var(--kp-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.pick-list { flex: 1; min-height: 160px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: var(--kp-r-md);
+  background: var(--kp-panel); border: 1px solid var(--kp-line-2); }
+.pick { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 12px; border: 0; border-radius: 9px; background: transparent;
+  color: var(--kp-ink); font: inherit; font-size: var(--kp-fs-md); text-align: left; cursor: pointer; }
+.pick:active { background: var(--kp-panel-2); }
+.pick svg { color: var(--kp-accent); flex: none; }
 .pick span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pick-empty { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 24px; color: var(--kp-text-3); font-size: var(--kp-fs-sm); }
+.pick-empty { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 24px; color: var(--kp-ink-3); font-size: var(--kp-fs-sm); }
 .choice-list { max-height: none; }
 
 /* Ajustes: pares etiqueta / valor */
-.kv { display: flex; flex-direction: column; gap: 2px; }
-.kv span { font-size: var(--kp-fs-xs); color: var(--kp-text-3); }
-.kv b { font-size: var(--kp-fs-sm); font-weight: 600; overflow-wrap: anywhere; }
-
-/* Fila de cliente: fichero de clave que falta */
-.row-sub.warn { color: var(--kp-danger); }
-.mono { font-family: var(--kp-font-mono); }
+.kv { display: flex; flex-direction: column; gap: 3px; }
+.kv span { font-size: var(--kp-fs-2xs); letter-spacing: .14em; text-transform: uppercase; color: var(--kp-ink-3); }
+.kv b { font-size: var(--kp-fs-base); font-weight: 600; overflow-wrap: anywhere; }
+.kv-edit { display: flex; align-items: center; gap: 4px; }
+.kv-edit .kv { flex: 1; min-width: 0; }
+.kv-edit .btn-icon { flex: none; }
 
 /* Opciones con el detalle debajo (en vez de a la derecha) */
 .choice-card.compact.stacked { align-items: flex-start; padding: 9px 10px; }
-.choice-card.compact.stacked .radio { margin-top: 2px; }
 .choice-card.compact.stacked .txt { flex-direction: column; align-items: stretch; gap: 2px; }
-.choice-card.compact.stacked small { text-align: left; white-space: normal; }
+.choice-card.compact.stacked small { text-align: left; white-space: normal; font-family: var(--kp-sans); font-size: 12px; }
 
 /* Biblioteca de ficheros de clave */
 .keylist { display: flex; flex-direction: column; gap: 8px; }
-.keyrow { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--kp-radius-lg); background: var(--kp-glass); border: 1px solid var(--kp-glass-border); }
+.keyrow { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--kp-r-md); background: var(--kp-panel); border: 1px solid var(--kp-line-2); }
 .keyrow-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.keyrow-ic { flex: none; width: 32px; height: 32px; border-radius: var(--kp-radius-md); display: grid; place-items: center; background: var(--kp-accent-soft); color: var(--kp-accent-text); }
-.keyrow .btns { display: flex; gap: 4px; flex-wrap: wrap; margin-left: 34px; }
-.keyrow-confirm { display: flex; flex-direction: column; gap: 6px; margin-left: 42px; font-size: var(--kp-fs-sm); color: var(--kp-text-2); }
-.btn-ghost.danger { color: var(--kp-danger); }
-.modal-foot .btn-block { flex: 1; }
+.keyrow-ic { flex: none; width: 32px; height: 32px; border-radius: var(--kp-r-sm); display: grid; place-items: center; background: var(--kp-accent-soft); color: var(--kp-accent);
+  border: 1px solid color-mix(in srgb, var(--kp-accent) 40%, transparent); }
+.keyrow .btns { margin-left: 42px; }
+.keyrow-confirm { display: flex; flex-direction: column; gap: 6px; margin-left: 42px; font-size: var(--kp-fs-sm); color: var(--kp-ink-2); }
+.btn-ghost.danger { color: var(--kp-err); }
+.mf .btn-block { flex: 1; }
+.keyrow .row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.keyrow .row-name { font-size: var(--kp-fs-md); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.keyrow .row-sub { font-size: var(--kp-fs-2xs); color: var(--kp-ink-3); }
 
-/* Lista de clientes: botón del fichero de clave */
-.row .btn-icon.plain { flex: none; color: var(--kp-text-3); }
-.row .btn-icon.plain.warn { color: var(--kp-danger); }
+/* Aviso de versión nueva sobre el buscador */
+.update-bar { flex: none; display: flex; align-items: center; gap: 8px; margin: 12px 14px 0; padding: 4px 4px 4px 12px; border-radius: var(--kp-r);
+  border: 1px solid color-mix(in srgb, var(--kp-accent) 50%, transparent); background: var(--kp-accent-soft); font-size: var(--kp-fs-xs); color: var(--kp-ink); }
+.update-bar .tg { flex: none; color: var(--kp-accent); font-weight: 700; }
+.update-bar .tx { flex: 1; min-width: 0; }
+.update-bar .btn-link { flex: none; font-weight: 700; text-transform: uppercase; font-size: var(--kp-fs-2xs); }
 
-/* Ajustes: valor con botón de editar al lado */
-.kv-edit { display: flex; align-items: center; gap: 4px; }
-.kv-edit .kv { flex: 1; min-width: 0; }
-.kv-edit .btn-icon { flex: none; color: var(--kp-text-2); }
+/* Navegar un vault */
+.vb-list { margin-bottom: 12px; }
+.vb-list .row { height: 56px; }
+.detail { padding: 18px 12px 18px 14px; }
 
-/* Aviso de versión nueva sobre la lista */
-.update-bar { display: flex; align-items: center; gap: 6px; margin-top: 8px; padding: 6px 6px 6px 12px; border-radius: var(--kp-radius-md);
-  background: var(--kp-accent-soft); color: var(--kp-accent-text); font-size: var(--kp-fs-sm); }
-.update-bar span { flex: 1; min-width: 0; }
-.update-bar .btn-link { flex: none; font-weight: 650; }
+/* Código QR: siempre negro sobre blanco para que lo lean todas las cámaras */
+.qr-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.qr-opts .tagchip { height: 32px; padding: 0 10px; text-transform: none; letter-spacing: .02em; font-size: var(--kp-fs-xs); }
+.qr-box { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.qr { display: block; width: min(100%, 300px); aspect-ratio: 1; border-radius: var(--kp-r); background: #fff;
+  box-shadow: 0 0 0 1px var(--kp-line-2), 0 0 0 4px var(--kp-accent-soft); }
+.qr-left { font-size: var(--kp-fs-2xs); letter-spacing: .08em; color: var(--kp-ink-3); font-variant-numeric: tabular-nums; }
